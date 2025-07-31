@@ -1,0 +1,26 @@
+version: '3.8'
+services:
+  app:
+    build: .
+    ports:
+      - "8080:8080"
+    volumes:
+      - .:/app
+      - ./data:/app/data
+    environment:
+      - DATABASE_PATH=/app/data/arkheia.db
+    working_dir: /app
+    command: go run main.go
+    
+  # For future ChromaDB integration
+  chromadb:
+    image: chromadb/chroma
+    ports:
+      - "8000:8000"
+    volumes:
+      - chroma_data:/chroma/chroma
+    # Commented out for Phase 0
+    # profiles: ["full"]
+      
+volumes:
+  chroma_data:
