@@ -13,7 +13,7 @@ The primary value proposition is intelligent knowledge retrieval from spoken con
 ```mermaid
 graph TD
     A[HTMX Frontend] -->|HTTP Requests| B[Go Backend]
-    B -->|Vector Operations| C[ChromaDB]
+    B -->|Vector Operations| C[chromem-go]
     B -->|Optional| D[LLM API]
     C -->|Embeddings| E[Embedding Model]
 ```
@@ -96,7 +96,7 @@ func uploadHandler(w http.ResponseWriter, r *http.Request) {
 		SourceDate: extractDate(string(content)),
 	}
 	
-	// Store in ChromaDB
+	// Store in chromem-go
 	chromaClient.AddChunks(prepareChunks(chunks, metadata))
 }
 ```
@@ -176,55 +176,197 @@ func buildMediaLink(source string, start float64) string {
 
 ### Docker Compose
 ```yaml
-version: '3.8'
 services:
-  app:
+  arkheia:
     build: .
     ports:
       - "8080:8080"
-    depends_on:
-      - chromadb
-      
-  chromadb:
-    image: chromadb/chroma
-    ports:
-      - "8000:8000"
-    volumes:
-      - chroma_data:/chroma/chroma
-      
-volumes:
-  chroma_data:
+    # No need for ChromaDB host environment variable or dependency
+    # since chromem-go is embedded in the application
+    
+# No need for ChromaDB service since chromem-go is embedded
 ```
 
 ### Go Dependencies
 ```bash
-go get github.com/amikos-tech/chroma-go  # ChromaDB client
+go get github.com/philippgille/chromem-go@v0.1.0  # Embedded vector database with Chroma-like interface
 go get github.com/asticode/go-astisub   # SRT/VTT parsing
 go get github.com/gorilla/mux           # Router
 ```
 
+### chromem-go Integration
+```go
+// Initialize chromem-go client
+func initChromaDB() error {
+    log.Println("Initializing chromem-go embedded vector database")
+
+    // Create a new chromem-go client
+    chromaClient = chromem.NewClient()
+
+    // Create a collection for transcripts
+    // Using nil for embedding function will use OpenAI by default if OPENAI_API_KEY is set
+    // In a production environment, you might want to configure a specific embedding function
+    transcriptCollection = chromaClient.CreateCollection("transcripts", nil, nil)
+    
+    log.Println("chromem-go initialized successfully")
+    return nil
+}
+
+// Add transcript chunks to chromem-go
+func addTranscriptChunksToChroma(chunks []TranscriptChunk, podcastID int, title, sourceURL string) error {
+    if transcriptCollection == nil {
+        return fmt.Errorf("chromem-go not initialized")
+    }
+
+    log.Printf("Adding %d chunks to chromem-go for podcast %d", len(chunks), podcastID)
+    
+    // Prepare arrays for Add method
+    var ids []string
+    var documents []string
+    var metadatas []map[string]string
+    
+    for _, chunk := range chunks {
+        // Create a unique ID for each chunk
+        id := fmt.Sprintf("podcast_%d_chunk_%d", podcastID, chunk.ID)
+        
+        // Create metadata for the chunk (as string values)
+        metadata := map[string]string{
+            "podcast_id": strconv.Itoa(podcastID),
+            "chunk_id":   strconv.Itoa(chunk.ID),
+            "start_time": strconv.FormatFloat(chunk.Start, 'f', -1, 64),
+            "end_time":   strconv.FormatFloat(chunk.End, 'f', -1, 64),
+            "title":      title,
+            "source_url": sourceURL,
+            "timestamp":  formatTime(chunk.Start),
+        }
+        
+        // Add to arrays
+        ids = append(ids, id)
+        documents = append(documents, chunk.Text)
+        metadatas = append(metadatas, metadata)
+    }
+    
+    // Add documents to the collection
+    ctx := context.Background()
+    err := transcriptCollection.Add(ctx, ids, nil, metadatas, documents)
+    if err != nil {
+        return fmt.Errorf("failed to add documents to chromem-go: %w", err)
+    }
+    
+    log.Printf("Successfully added %d chunks to chromem-go", len(chunks))
+    return nil
+}
+
+// Search transcripts in chromem-go
+func searchTranscriptsInChroma(query string, limit int) ([]ChromaSearchResult, error) {
+    if transcriptCollection == nil {
+        return nil, fmt.Errorf("chromem-go not initialized")
+    }
+
+    log.Printf("Searching chromem-go for '%s' with limit %d", query, limit)
+    
+    // Query the collection
+    ctx := context.Background()
+    results, err := transcriptCollection.Query(ctx, query, limit, nil, nil)
+    if err != nil {
+        return nil, fmt.Errorf("failed to query chromem-go: %w", err)
+    }
+    
+    // Convert results to ChromaSearchResult
+    var searchResults []ChromaSearchResult
+    for _, result := range results {
+        // Extract metadata (all values are strings in chromem-go)
+        podcastIDStr, ok := result.Metadata["podcast_id"]
+        if !ok {
+            continue // Skip if podcast_id is missing
+        }
+        podcastID, err := strconv.Atoi(podcastIDStr)
+        if err != nil {
+            log.Printf("Error converting podcast_id to int: %v", err)
+            continue
+        }
+        
+        chunkIDStr, ok := result.Metadata["chunk_id"]
+        if !ok {
+            continue // Skip if chunk_id is missing
+        }
+        chunkID, err := strconv.Atoi(chunkIDStr)
+        if err != nil {
+            log.Printf("Error converting chunk_id to int: %v", err)
+            continue
+        }
+        
+        startTimeStr, ok := result.Metadata["start_time"]
+        if !ok {
+            continue // Skip if start_time is missing
+        }
+        startTime, err := strconv.ParseFloat(startTimeStr, 64)
+        if err != nil {
+            log.Printf("Error converting start_time to float: %v", err)
+            continue
+        }
+        
+        endTimeStr, ok := result.Metadata["end_time"]
+        if !ok {
+            continue // Skip if end_time is missing
+        }
+        endTime, err := strconv.ParseFloat(endTimeStr, 64)
+        if err != nil {
+            log.Printf("Error converting end_time to float: %v", err)
+            continue
+        }
+        
+        title, _ := result.Metadata["title"]
+        sourceURL, _ := result.Metadata["source_url"]
+        timestamp, _ := result.Metadata["timestamp"]
+        
+        // Create the search result
+        searchResults = append(searchResults, ChromaSearchResult{
+            Text:      result.Document,
+            Distance:  float32(1.0 - result.Similarity), // Convert similarity to distance
+            PodcastID: podcastID,
+            ChunkID:   chunkID,
+            StartTime: startTime,
+            EndTime:   endTime,
+            Title:     title,
+            SourceURL: sourceURL,
+            Timestamp: timestamp,
+        })
+    }
+    
+    return searchResults, nil
+}
+```
+
 ## Implementation Roadmap
-0. **Phase 0: Basic Setup**
-   - Create docker compose file
-   - Create Go HTTP server with upload endpoint
-   - Set up basic SQLite server
-   - Build basic HTMX search interface with simple text searching (non-RAG)
 
-1. **Phase 1: Core Infrastructure (Week 1)**
-   - Set up ChromaDB with Docker
-   - Implement basic transcript parsing
+**Phase 0: Foundation & Basic UI**
+- Docker Compose setup (app only, no external dependencies)
+- Go HTTP server with static file serving
+- Basic HTML templates (upload form, search interface)
+- Simple file upload endpoint (store files locally)
+- Basic text search (no vectors yet)
 
-2. **Phase 2: Search Functionality (Week 2)**
-   - Implement ChromaDB storage adapter
-   - Create search endpoint with vector queries
-   - Build basic HTMX search interface
+**Phase 1: Core Data Pipeline**
+- Transcript parsing (SRT/VTT → chunks with timestamps)
+- chromem-go integration and storage
+- Date extraction from transcript content
+- Basic metadata management
 
-3. **Phase 3: Metadata Enhancement (Week 3)**
-   - Add date extraction heuristics
-   - Implement timestamped media links
-   - Enhance UI with result formatting
+**Phase 2: Vector Search**
+- chromem-go vector search implementation  
+- HTMX-powered search interface
+- Result formatting with timestamps
+- Timestamped media URL generation
 
-4. **Phase 4: RAG Integration (Week 4)**
-   - Add LLM API integration for response enhancement
-   - Implement snippet highlighting
-   - Add result ranking and filtering
+**Phase 3: Enhanced Features**
+- RAG integration with LLM API
+- Advanced search filters and ranking
+- UI improvements and error handling
+- Basic testing suite
+
+**Phase 4: Production Readiness**
+- Performance optimization
+- Comprehensive error handling
+- Deployment configuration
+- Documentation and user guides

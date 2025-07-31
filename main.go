@@ -1,19 +1,16 @@
 package main
 
 import (
-	"database/sql"
 	"fmt"
 	"html/template"
 	"io"
 	"log"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/asticode/go-astisub"
 	"github.com/gorilla/mux"
-	_ "github.com/mattn/go-sqlite3"
 )
 
 type Podcast struct {
@@ -31,37 +28,23 @@ type TranscriptChunk struct {
 	Start     float64 `json:"start"`
 	End       float64 `json:"end"`
 	CreatedAt string  `json:"created_at"`
-	
+
 	// Joined fields for display
 	Title     string `json:"title,omitempty"`
 	SourceURL string `json:"source_url,omitempty"`
 }
 
-var db *sql.DB
+// In-memory storage for podcasts
+var (
+	podcasts     = make(map[int]Podcast)
+	podcastMutex = sync.RWMutex{}
+	nextID       = 1
+)
 
 func main() {
-	var err error
-
-	// Initialize database
-	dbPath := os.Getenv("DATABASE_PATH")
-	if dbPath == "" {
-		dbPath = "./data/arkheia.db"
-	}
-
-	// Create data directory if it doesn't exist
-	if err := os.MkdirAll(filepath.Dir(dbPath), 0755); err != nil {
-		log.Fatal("Failed to create data directory:", err)
-	}
-
-	db, err = sql.Open("sqlite3", dbPath)
-	if err != nil {
-		log.Fatal("Failed to open database:", err)
-	}
-	defer db.Close()
-
-	// Create tables
-	if err := createTables(); err != nil {
-		log.Fatal("Failed to create tables:", err)
+	// Initialize chromem-go
+	if err := initChromaDB(); err != nil {
+		log.Fatal("chromem-go initialization failed:", err)
 	}
 
 	r := mux.NewRouter()
@@ -80,41 +63,29 @@ func main() {
 	log.Fatal(http.ListenAndServe(":8080", r))
 }
 
-func createTables() error {
-	query := `
-	CREATE TABLE IF NOT EXISTS podcasts (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		title TEXT NOT NULL UNIQUE,
-		source_url TEXT NOT NULL,
-		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
-	);
+func createOrGetPodcast(title, sourceURL string) int {
+	podcastMutex.Lock()
+	defer podcastMutex.Unlock()
 
-	CREATE TABLE IF NOT EXISTS transcript_chunks (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		podcast_id INTEGER NOT NULL,
-		text TEXT NOT NULL,
-		start_time REAL NOT NULL,
-		end_time REAL NOT NULL,
-		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-		FOREIGN KEY (podcast_id) REFERENCES podcasts(id) ON DELETE CASCADE
-	);
+	// Look for existing podcast
+	for _, podcast := range podcasts {
+		if podcast.Title == title && podcast.SourceURL == sourceURL {
+			return podcast.ID
+		}
+	}
 
-	CREATE INDEX IF NOT EXISTS idx_transcript_chunks_text ON transcript_chunks(text);
-	CREATE INDEX IF NOT EXISTS idx_transcript_chunks_podcast_id ON transcript_chunks(podcast_id);
-	CREATE INDEX IF NOT EXISTS idx_transcript_chunks_time ON transcript_chunks(start_time, end_time);
-	CREATE INDEX IF NOT EXISTS idx_podcasts_title ON podcasts(title);
-
-	CREATE TRIGGER IF NOT EXISTS update_podcast_timestamp 
-		AFTER UPDATE ON podcasts
-		FOR EACH ROW 
-	BEGIN
-		UPDATE podcasts SET updated_at = CURRENT_TIMESTAMP WHERE id = NEW.id;
-	END;
-	`
-
-	_, err := db.Exec(query)
-	return err
+	// Create new podcast
+	podcast := Podcast{
+		ID:        nextID,
+		Title:     title,
+		SourceURL: sourceURL,
+		CreatedAt: "now", // Simple timestamp
+		UpdatedAt: "now",
+	}
+	podcasts[nextID] = podcast
+	id := nextID
+	nextID++
+	return id
 }
 
 func homeHandler(w http.ResponseWriter, r *http.Request) {
@@ -211,37 +182,27 @@ func uploadHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Get or create podcast entry
-	var podcastID int
-	err = db.QueryRow(`
-		SELECT id FROM podcasts WHERE title = ? AND source_url = ?
-	`, title, mediaURL).Scan(&podcastID)
-	
-	if err == sql.ErrNoRows {
-		// Create new podcast
-		result, err := db.Exec(`
-			INSERT INTO podcasts (title, source_url) VALUES (?, ?)
-		`, title, mediaURL)
-		if err != nil {
-			http.Error(w, "Failed to create podcast entry", http.StatusInternalServerError)
-			return
-		}
-		podcastID64, _ := result.LastInsertId()
-		podcastID = int(podcastID64)
-	} else if err != nil {
-		http.Error(w, "Database error", http.StatusInternalServerError)
-		return
+	podcastID := createOrGetPodcast(title, mediaURL)
+
+	// Prepare chunks with IDs for chromem-go
+	var chunksWithIDs []TranscriptChunk
+	for i, chunk := range chunks {
+		chunk.ID = i + 1 // Simple sequential ID
+		chunk.PodcastID = podcastID
+		chunksWithIDs = append(chunksWithIDs, chunk)
 	}
 
-	// Store transcript chunks
-	for _, chunk := range chunks {
-		_, err := db.Exec(`
-			INSERT INTO transcript_chunks (podcast_id, text, start_time, end_time)
-			VALUES (?, ?, ?, ?)
-		`, podcastID, chunk.Text, chunk.Start, chunk.End)
-
+	// Add chunks to chromem-go
+	if transcriptCollection != nil {
+		err = addTranscriptChunksToChroma(chunksWithIDs, podcastID, title, mediaURL)
 		if err != nil {
-			log.Printf("Failed to insert chunk: %v", err)
+			http.Error(w, "Failed to add chunks to chromem-go: "+err.Error(), http.StatusInternalServerError)
+			return
 		}
+		log.Printf("Successfully added %d chunks to chromem-go", len(chunksWithIDs))
+	} else {
+		http.Error(w, "chromem-go not available", http.StatusInternalServerError)
+		return
 	}
 
 	// Return success message
@@ -277,50 +238,36 @@ func searchHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Search across normalized tables with JOIN
-	rows, err := db.Query(`
-		SELECT tc.id, tc.podcast_id, tc.text, tc.start_time, tc.end_time, tc.created_at,
-		       p.title, p.source_url
-		FROM transcript_chunks tc
-		JOIN podcasts p ON tc.podcast_id = p.id
-		WHERE tc.text LIKE ? OR p.title LIKE ?
-		ORDER BY tc.created_at DESC
-		LIMIT 10
-	`, "%"+query+"%", "%"+query+"%")
+	var html strings.Builder
 
-	if err != nil {
-		http.Error(w, "Search failed", http.StatusInternalServerError)
+	// Use chromem-go for semantic search
+	if transcriptCollection == nil {
+		http.Error(w, "Search not available", http.StatusInternalServerError)
 		return
 	}
-	defer rows.Close()
 
-	var results []TranscriptChunk
-	for rows.Next() {
-		var chunk TranscriptChunk
-		err := rows.Scan(&chunk.ID, &chunk.PodcastID, &chunk.Text, &chunk.Start, &chunk.End, &chunk.CreatedAt,
-			&chunk.Title, &chunk.SourceURL)
-		if err != nil {
-			continue
-		}
-		results = append(results, chunk)
-	}
-
-	// Build HTML response
-	var html strings.Builder
-	if len(results) == 0 {
+	chromaResults, err := searchTranscriptsInChroma(query, 10)
+	if err != nil {
+		log.Printf("chromem-go search failed: %v", err)
+		html.WriteString("<p>Search failed. Please try again.</p>")
+	} else if len(chromaResults) == 0 {
 		html.WriteString("<p>No results found.</p>")
 	} else {
-		for _, result := range results {
-			timestampURL := buildTimestampURL(result.SourceURL, result.Start)
+		// Use chromem-go results
+		html.WriteString(`<div style="color: #666; font-size: 0.9em; margin-bottom: 10px;">Search results:</div>`)
+		for _, result := range chromaResults {
+			timestampURL := buildTimestampURL(result.SourceURL, result.StartTime)
+			relevanceScore := int((1.0 - result.Distance) * 100)
 			html.WriteString(fmt.Sprintf(`
 				<div class="result">
 					<div class="result-meta">
 						<strong>%s</strong> | 
-						<a href="%s" class="timestamp" target="_blank">%s</a>
+						<a href="%s" class="timestamp" target="_blank">%s</a> |
+						<span style="color: #28a745;">%d%% match</span>
 					</div>
 					<div class="result-text">%s</div>
 				</div>
-			`, result.Title, timestampURL, formatTime(result.Start), result.Text))
+			`, result.Title, timestampURL, result.Timestamp, relevanceScore, result.Text))
 		}
 	}
 
@@ -373,35 +320,23 @@ func formatTime(seconds float64) string {
 }
 
 func listPodcastsHandler(w http.ResponseWriter, r *http.Request) {
-	rows, err := db.Query(`
-		SELECT p.id, p.title, p.source_url, p.created_at, p.updated_at,
-		       COUNT(tc.id) as chunk_count
-		FROM podcasts p
-		LEFT JOIN transcript_chunks tc ON p.id = tc.podcast_id
-		GROUP BY p.id, p.title, p.source_url, p.created_at, p.updated_at
-		ORDER BY p.updated_at DESC
-	`)
-	if err != nil {
-		http.Error(w, "Failed to fetch podcasts", http.StatusInternalServerError)
-		return
-	}
-	defer rows.Close()
+	podcastMutex.RLock()
+	defer podcastMutex.RUnlock()
 
-	var podcasts []struct {
+	var podcastList []struct {
 		Podcast
 		ChunkCount int `json:"chunk_count"`
 	}
 
-	for rows.Next() {
-		var p struct {
+	for _, podcast := range podcasts {
+		// For now, we'll show chunk count as "N/A" since it's stored in chromem-go
+		podcastList = append(podcastList, struct {
 			Podcast
 			ChunkCount int `json:"chunk_count"`
-		}
-		err := rows.Scan(&p.ID, &p.Title, &p.SourceURL, &p.CreatedAt, &p.UpdatedAt, &p.ChunkCount)
-		if err != nil {
-			continue
-		}
-		podcasts = append(podcasts, p)
+		}{
+			Podcast:    podcast,
+			ChunkCount: 0, // Could query chromem-go for actual count if needed
+		})
 	}
 
 	tmpl := `
@@ -430,7 +365,6 @@ func listPodcastsHandler(w http.ResponseWriter, r *http.Request) {
                 <th>ID</th>
                 <th>Title</th>
                 <th>Source URL</th>
-                <th>Chunks</th>
                 <th>Created</th>
                 <th>Updated</th>
             </tr>
@@ -447,7 +381,6 @@ func listPodcastsHandler(w http.ResponseWriter, r *http.Request) {
                            hx-swap="none">
                 </td>
                 <td><a href="{{.SourceURL}}" target="_blank">{{.SourceURL}}</a></td>
-                <td class="chunk-count">{{.ChunkCount}}</td>
                 <td>{{.CreatedAt}}</td>
                 <td>{{.UpdatedAt}}</td>
             </tr>
@@ -459,24 +392,32 @@ func listPodcastsHandler(w http.ResponseWriter, r *http.Request) {
 
 	t, _ := template.New("podcasts").Parse(tmpl)
 	w.Header().Set("Content-Type", "text/html")
-	t.Execute(w, podcasts)
+	t.Execute(w, podcastList)
 }
 
 func updatePodcastTitleHandler(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
-	id := vars["id"]
-	
+	idStr := vars["id"]
+
 	newTitle := r.FormValue("title")
 	if newTitle == "" {
 		http.Error(w, "Title cannot be empty", http.StatusBadRequest)
 		return
 	}
 
-	_, err := db.Exec(`UPDATE podcasts SET title = ? WHERE id = ?`, newTitle, id)
-	if err != nil {
-		http.Error(w, "Failed to update title", http.StatusInternalServerError)
-		return
-	}
+	// Parse ID
+	var id int
+	fmt.Sscanf(idStr, "%d", &id)
 
-	w.WriteHeader(http.StatusOK)
+	podcastMutex.Lock()
+	defer podcastMutex.Unlock()
+
+	if podcast, exists := podcasts[id]; exists {
+		podcast.Title = newTitle
+		podcast.UpdatedAt = "now"
+		podcasts[id] = podcast
+		w.WriteHeader(http.StatusOK)
+	} else {
+		http.Error(w, "Podcast not found", http.StatusNotFound)
+	}
 }

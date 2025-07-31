@@ -10,7 +10,7 @@ A Go-based application that transforms unstructured audio transcripts into a sea
 
 - **Frontend**: HTMX for reactive UI
 - **Backend**: Go HTTP server with Gorilla Mux router
-- **Database**: ChromaDB for vector storage and embeddings
+- **Storage**: ChromaDB for vector storage and embeddings, in-memory data for metadata
 - **Processing**: SRT/VTT transcript parsing with timestamp preservation
 - **Enhancement**: Optional LLM API integration for RAG responses
 
@@ -25,9 +25,6 @@ go get github.com/gorilla/mux           # Router
 
 ### Development Commands
 ```bash
-# Initialize database schema
-sqlite3 ./data/arkheia.db < schema.sql
-
 # Start development server
 go run main.go
 
@@ -44,16 +41,10 @@ go test ./...
 ### Project Structure
 ```
 /
-├── main.go              # Main server entry point
-├── schema.sql           # SQLite database schema
-├── models.go            # Data structures
-├── upload_handler.go    # Transcript upload processing
-├── search_handler.go    # Search and RAG responses
-├── parser.go            # SRT/VTT transcript parsing
-├── date_parser.go       # Date extraction from content
-├── url_builder.go       # Timestamped media link generation
+├── main.go              # Main server entry point with embedded handlers
+├── chroma.go            # ChromaDB integration
 ├── docker-compose.yml   # Container orchestration
-└── templates/           # HTMX HTML templates
+└── templates/           # HTMX HTML templates (embedded in main.go)
 ```
 
 ## Key Features
@@ -80,7 +71,7 @@ go test ./...
 
 ## Development Phases
 
-**Phase 0**: Basic setup with Docker Compose, Go HTTP server, SQLite, HTMX interface
+**Phase 0**: Basic setup with Docker Compose, Go HTTP server, HTMX interface
 **Phase 1**: ChromaDB integration and transcript parsing
 **Phase 2**: Vector search implementation
 **Phase 3**: Metadata enhancement and UI improvements
