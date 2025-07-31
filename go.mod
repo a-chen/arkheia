@@ -7,7 +7,7 @@ toolchain go1.24.5
 require (
 	github.com/asticode/go-astisub v0.34.0
 	github.com/gorilla/mux v1.8.1
-	github.com/philippgille/chromem-go v0.1.0
+	github.com/philippgille/chromem-go v0.7.0
 )
 
 require (

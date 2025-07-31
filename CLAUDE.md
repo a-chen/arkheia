@@ -85,6 +85,31 @@ go test ./...
 
 ## Environment Variables
 
-- `CHROMA_HOST`: ChromaDB server host (default: localhost:8000)
+### Embedding Configuration (Required - choose one)
+- `GEMINI_API_KEY`: Google Gemini API key for text embeddings (recommended)
+- `OLLAMA_HOST`: Ollama server URL (default: http://localhost:11434) - requires Ollama installation
+
+### Optional Configuration
 - `LLM_API_KEY`: Optional LLM API key for RAG features
 - `PORT`: Server port (default: 8080)
+
+### Embedding Setup Options
+
+**Option 1: Gemini Embeddings (Recommended)**
+```bash
+export GEMINI_API_KEY="your-gemini-api-key"
+go run main.go
+```
+
+**Option 2: Local Ollama Embeddings**
+```bash
+# Install and start Ollama
+brew install ollama
+ollama serve
+
+# Pull the embedding model
+ollama pull nomic-embed-text
+
+# Run the application
+go run main.go
+```
