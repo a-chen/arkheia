@@ -1,6 +1,6 @@
 # Arkheia
 
-A Go-based application that transforms unstructured audio transcripts into a searchable, intelligent knowledge base using vector embeddings and RAG.
+A Python-based application that transforms unstructured audio transcripts into a searchable, intelligent knowledge base using vector embeddings and RAG.
 
 ## Overview
 
@@ -15,65 +15,96 @@ Transform hours of audio content into an instantly searchable knowledge base. Up
 
 # Status
 
-- [ ] Get ollama local text embedding to work
+✅ **Complete Python implementation** with FastAPI and ChromaDB
+✅ **Multi-LLM provider support** via PydanticAI (OpenAI, Anthropic, Gemini, Groq, Ollama)
+✅ **Docker deployment** ready
+✅ **HTMX frontend** with responsive UI
 
 
 ## Architecture
 
 ```mermaid
 graph TD
-    A[HTMX Frontend] -->|HTTP Requests| B[Go Backend]
-    B -->|Vector Operations| C[chromem-go Embedded DB]
-    B -->|Optional| D[LLM API]
-    C -->|Embeddings| E[OpenAI/Local Embeddings]
+    A[HTMX Frontend] -->|HTTP Requests| B[Python FastAPI Backend]
+    B -->|Vector Operations| C[ChromaDB]
+    B -->|Optional| D[PydanticAI + Multiple LLM Providers]
+    C -->|Embeddings| E[OpenAI/Gemini/Ollama Embeddings]
 ```
 
 **Tech Stack:**
 - **Frontend**: HTMX for reactive UI
-- **Backend**: Go with Gorilla Mux router
-- **Storage**: chromem-go embedded vector database
+- **Backend**: Python with FastAPI
+- **Storage**: ChromaDB for vector storage
 - **Processing**: SRT/VTT parsing with timestamp preservation
+- **AI**: PydanticAI with multiple LLM provider support
 
 ## Quick Start
 
 ### Prerequisites
-- Go 1.23 or later
-- Optional: OpenAI API key for embeddings (set `OPENAI_API_KEY` environment variable)
+- Python 3.11 or later
+- Docker and Docker Compose
+- Optional: API keys for LLM providers (OpenAI, Anthropic, Gemini, Groq)
 
 ### Running Locally
 
-1. **Clone and install dependencies:**
+1. **Clone and setup:**
    ```bash
    git clone <repository-url>
    cd arkheia
-   go mod download
+   source venv/bin/activate
+   pip install -r requirements.txt
    ```
 
-2. **Start the application:**
+2. **Start ChromaDB:**
    ```bash
-   go run *.go
+   docker compose up chromadb -d
    ```
 
-3. **Access the application:**
+3. **Start the application:**
+   ```bash
+   python -m app.main
+   ```
+
+4. **Access the application:**
    Open http://localhost:8080 in your browser
 
-### Using Docker
+### Using Docker (Recommended)
 
-1. **Build and run:**
+1. **Start all services:**
    ```bash
-   docker build -t arkheia .
-   docker run -p 8080:8080 arkheia
+   docker compose up -d
    ```
 
-2. **Or use Docker Compose:**
+   **Note**: If you've made changes to the code, rebuild the container:
    ```bash
-   docker-compose up
+   docker compose up -d --build
+   ```
+
+2. **View logs:**
+   ```bash
+   docker compose logs -f arkheia
    ```
 
 ### Environment Variables
 
-- `PORT`: Server port (default: 8080)
-- `OPENAI_API_KEY`: OpenAI API key for embeddings (optional)
+Create a `.env` file with your API keys:
+
+```bash
+# LLM Provider APIs (choose one or more)
+OPENAI_API_KEY=your-openai-key
+ANTHROPIC_API_KEY=your-anthropic-key  
+GEMINI_API_KEY=your-gemini-key
+GROQ_API_KEY=your-groq-key
+OLLAMA_HOST=http://localhost:11434
+
+# Provider Selection
+LLM_PROVIDER=openai              # openai, anthropic, gemini, groq, ollama
+EMBEDDING_PROVIDER=openai        # openai, gemini, ollama
+
+# ChromaDB Configuration  
+CHROMA_HOST=chromadb            # chromadb for Docker, localhost for local
+CHROMA_PORT=8000
+```
 
 ## Usage
 
@@ -94,28 +125,47 @@ graph TD
 ### Project Structure
 ```
 /
-├── main.go              # HTTP server and handlers
-├── chroma.go            # chromem-go vector database integration
-├── docker-compose.yml   # Container orchestration
-├── Dockerfile           # Container build instructions
-└── TESTING.md           # Testing and deployment guide
+├── app/
+│   ├── main.py                 # FastAPI server with routes
+│   ├── config.py               # Configuration and settings
+│   ├── transcript_processor.py # SRT/VTT parsing
+│   ├── simple_vector_db.py     # ChromaDB integration
+│   ├── search_service.py       # Search and RAG functionality
+│   ├── llm_providers.py        # PydanticAI LLM integrations
+│   └── vector_db.py            # Vector database interface
+├── templates/                  # HTMX HTML templates
+├── static/                     # Static files (CSS, JS)
+├── requirements.txt            # Python dependencies
+├── docker-compose.yml          # Container orchestration
+├── Dockerfile                  # Container build instructions
+└── TESTING.md                  # Testing and deployment guide
 ```
 
 ### Dependencies
 ```bash
-go get github.com/philippgille/chromem-go@v0.1.0  # Embedded vector database
-go get github.com/asticode/go-astisub             # SRT/VTT parsing
-go get github.com/gorilla/mux                     # HTTP router
+pip install -r requirements.txt  # Install all Python dependencies
 ```
+
+Key dependencies:
+- `fastapi` - Web framework
+- `chromadb` - Vector database
+- `pydantic-ai` - Multi-LLM provider support
+- `pysrt`, `webvtt-py` - Transcript parsing
 
 ### Development Commands
 ```bash
-# Run application
-go run *.go
+# Activate virtual environment
+source venv/bin/activate
 
-# Build binary
-go build -o arkheia
+# Install dependencies
+pip install -r requirements.txt
+
+# Run application (development)
+python -m app.main
+
+# Run application (production)
+uvicorn app.main:app --host 0.0.0.0 --port 8080
 
 # Run tests
-go test ./...
+python -m pytest
 ```

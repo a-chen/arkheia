@@ -1,0 +1,15 @@
+<div id="upload-response">
+    <div class="success">
+        <h3>✅ Upload Successful</h3>
+        <p><strong>Title:</strong> {{ title }}</p>
+        <p><strong>Chunks created:</strong> {{ chunk_count }}</p>
+        {% if duration %}
+        <p><strong>Duration:</strong> {{ "%.1f"|format(duration) }} seconds</p>
+        {% endif %}
+        <p>Your transcript has been processed and is now searchable!</p>
+    </div>
+    
+    <div style="margin-top: 1rem;">
+        <button onclick="location.reload()" type="button">Upload Another</button>
+    </div>
+</div>

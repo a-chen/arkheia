@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Arkheia - Transcript Search Hub{% endblock %}</title>
+    <script src="https://unpkg.com/htmx.org@1.9.10"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            line-height: 1.6;
+            color: #333;
+            background-color: #f5f5f5;
+        }
+        
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        
+        header {
+            background: white;
+            padding: 1rem 0;
+            margin-bottom: 2rem;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        
+        h1 {
+            color: #2c3e50;
+            margin-bottom: 0.5rem;
+        }
+        
+        .subtitle {
+            color: #7f8c8d;
+            font-size: 1.1rem;
+        }
+        
+        .section {
+            background: white;
+            padding: 2rem;
+            margin-bottom: 2rem;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        
+        .form-group {
+            margin-bottom: 1rem;
+        }
+        
+        label {
+            display: block;
+            margin-bottom: 0.5rem;
+            font-weight: 500;
+        }
+        
+        input, textarea, select {
+            width: 100%;
+            padding: 0.75rem;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 1rem;
+        }
+        
+        button {
+            background: #3498db;
+            color: white;
+            padding: 0.75rem 1.5rem;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 1rem;
+            transition: background-color 0.3s;
+        }
+        
+        button:hover {
+            background: #2980b9;
+        }
+        
+        button:disabled {
+            background: #bdc3c7;
+            cursor: not-allowed;
+        }
+        
+        .search-result {
+            border: 1px solid #e0e0e0;
+            border-radius: 4px;
+            padding: 1rem;
+            margin-bottom: 1rem;
+            background: #fafafa;
+        }
+        
+        .search-result .metadata {
+            font-size: 0.9rem;
+            color: #666;
+            margin-bottom: 0.5rem;
+        }
+        
+        .search-result .content {
+            margin-bottom: 0.5rem;
+        }
+        
+        .search-result .score {
+            font-size: 0.8rem;
+            color: #999;
+        }
+        
+        .rag-response {
+            border-left: 4px solid #3498db;
+            padding-left: 1rem;
+            margin: 1rem 0;
+            background: #f8f9fa;
+            padding: 1rem;
+            border-radius: 0 4px 4px 0;
+        }
+        
+        .sources {
+            margin-top: 1rem;
+            padding-top: 1rem;
+            border-top: 1px solid #eee;
+        }
+        
+        .source-item {
+            font-size: 0.9rem;
+            margin-bottom: 0.5rem;
+            color: #666;
+        }
+        
+        .error {
+            background: #e74c3c;
+            color: white;
+            padding: 1rem;
+            border-radius: 4px;
+            margin: 1rem 0;
+        }
+        
+        .success {
+            background: #27ae60;
+            color: white;
+            padding: 1rem;
+            border-radius: 4px;
+            margin: 1rem 0;
+        }
+        
+        .loading {
+            display: none;
+            text-align: center;
+            padding: 2rem;
+            color: #666;
+        }
+        
+        .htmx-request .loading {
+            display: block;
+        }
+        
+        .timestamp-link {
+            color: #3498db;
+            text-decoration: none;
+            font-family: monospace;
+        }
+        
+        .timestamp-link:hover {
+            text-decoration: underline;
+        }
+        
+        .provider-selector {
+            display: inline-block;
+            margin-left: 1rem;
+        }
+        
+        .provider-selector select {
+            width: auto;
+            display: inline;
+        }
+        
+        @media (max-width: 768px) {
+            .container {
+                padding: 10px;
+            }
+            
+            .section {
+                padding: 1rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="container">
+            <h1>🏛️ Arkheia</h1>
+            <p class="subtitle">Transcript Search Hub - Transform audio into searchable knowledge</p>
+            
+            <div class="provider-selector">
+                <label for="llm-provider">LLM Provider:</label>
+                <select id="llm-provider" hx-post="/api/providers/switch" hx-trigger="change" name="provider">
+                    <option value="openai">OpenAI</option>
+                    <option value="anthropic">Anthropic</option>
+                    <option value="gemini">Google Gemini</option>
+                    <option value="groq">Groq</option>
+                    <option value="ollama">Ollama</option>
+                </select>
+            </div>
+        </div>
+    </header>
+    
+    <div class="container">
+        {% block content %}{% endblock %}
+    </div>
+    
+    <script>
+        // Auto-focus first input
+        document.addEventListener('DOMContentLoaded', function() {
+            const firstInput = document.querySelector('input[type="text"], textarea');
+            if (firstInput) {
+                firstInput.focus();
+            }
+        });
+        
+        // Handle file upload validation
+        function validateFile(input) {
+            const file = input.files[0];
+            if (file) {
+                const allowedTypes = ['.srt', '.vtt'];
+                const fileName = file.name.toLowerCase();
+                const isValid = allowedTypes.some(type => fileName.endsWith(type));
+                
+                if (!isValid) {
+                    alert('Please select a .srt or .vtt file');
+                    input.value = '';
+                    return false;
+                }
+                
+                if (file.size > 10 * 1024 * 1024) {
+                    alert('File size must be less than 10MB');
+                    input.value = '';
+                    return false;
+                }
+            }
+            return true;
+        }
+        
+        // Handle timestamp links
+        function jumpToTime(url, seconds) {
+            if (url) {
+                // Try to construct a timestamped URL
+                const timestamp = Math.floor(seconds);
+                let timestampedUrl = url;
+                
+                if (url.includes('youtube.com') || url.includes('youtu.be')) {
+                    timestampedUrl += (url.includes('?') ? '&' : '?') + 't=' + timestamp + 's';
+                }
+                
+                window.open(timestampedUrl, '_blank');
+            }
+        }
+    </script>
+</body>
+</html>

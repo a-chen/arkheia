@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="section">
+    <h2>🔍 Search Transcripts</h2>
+    <form hx-post="/search" hx-target="#search-results" hx-indicator=".search-loading">
+        <div class="form-group">
+            <label for="search-query">Search Query</label>
+            <input type="text" id="search-query" name="query" placeholder="Enter your search terms..." required>
+        </div>
+        <button type="submit">Search</button>
+    </form>
+    
+    <div class="loading search-loading">
+        <p>🔍 Searching transcripts...</p>
+    </div>
+    
+    <div id="search-results"></div>
+</div>
+
+<div class="section">
+    <h2>🤖 Ask a Question</h2>
+    <form hx-post="/ask" hx-target="#rag-response" hx-indicator=".ask-loading">
+        <div class="form-group">
+            <label for="question">Question</label>
+            <textarea id="question" name="question" rows="3" placeholder="Ask a question about the transcripts..." required></textarea>
+        </div>
+        <button type="submit">Ask AI</button>
+    </form>
+    
+    <div class="loading ask-loading">
+        <p>🤖 Generating response...</p>
+    </div>
+    
+    <div id="rag-response"></div>
+</div>
+
+<div class="section">
+    <h2>📤 Upload Transcript</h2>
+    <form hx-post="/upload" hx-encoding="multipart/form-data" hx-target="#upload-response" hx-indicator=".upload-loading">
+        <div class="form-group">
+            <label for="title">Title</label>
+            <input type="text" id="title" name="title" placeholder="Enter a title for this transcript..." required>
+        </div>
+        
+        <div class="form-group">
+            <label for="source_url">Source URL (optional)</label>
+            <input type="url" id="source_url" name="source_url" placeholder="https://example.com/video">
+        </div>
+        
+        <div class="form-group">
+            <label for="file">Transcript File</label>
+            <input type="file" id="file" name="file" accept=".srt,.vtt" onchange="validateFile(this)" required>
+            <small>Supported formats: SRT, VTT (max 10MB)</small>
+        </div>
+        
+        <button type="submit">Upload & Process</button>
+    </form>
+    
+    <div class="loading upload-loading">
+        <p>📤 Processing transcript...</p>
+    </div>
+    
+    <div id="upload-response"></div>
+</div>
+
+<div class="section">
+    <h2>ℹ️ How to Use Arkheia</h2>
+    <ol>
+        <li><strong>Upload:</strong> Upload SRT or VTT transcript files with a descriptive title</li>
+        <li><strong>Search:</strong> Use semantic search to find relevant content across all transcripts</li>
+        <li><strong>Ask:</strong> Ask natural language questions and get AI-powered answers with source citations</li>
+        <li><strong>Navigate:</strong> Click timestamp links to jump to specific moments in the original content</li>
+    </ol>
+    
+    <h3>🛠️ Supported Features</h3>
+    <ul>
+        <li>Multiple LLM providers (OpenAI, Anthropic, Gemini, Groq, Ollama)</li>
+        <li>Vector similarity search with ChromaDB</li>
+        <li>Automatic transcript chunking with overlapping windows</li>
+        <li>Date extraction from transcript content</li>
+        <li>Direct timestamp linking for quick navigation</li>
+    </ul>
+</div>
+{% endblock %}

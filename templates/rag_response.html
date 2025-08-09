@@ -1,0 +1,34 @@
+<div id="rag-response">
+    <h3>🤖 AI Response</h3>
+    <p><strong>Question:</strong> {{ question }}</p>
+    
+    <div class="rag-response">
+        <div class="answer">
+            {{ response.answer }}
+        </div>
+        
+        {% if response.sources %}
+        <div class="sources">
+            <h4>📚 Sources ({{ response.sources|length }}):</h4>
+            {% for source in response.sources %}
+            <div class="source-item">
+                <strong>{{ source.metadata.title }}</strong>
+                {% if source.metadata.source_url %}
+                - <a href="javascript:jumpToTime('{{ source.metadata.source_url }}', {{ source.metadata.start_time }})" 
+                     class="timestamp-link">{{ source.metadata.timestamp }}</a>
+                {% else %}
+                - <span class="timestamp-link">{{ source.metadata.timestamp }}</span>
+                {% endif %}
+                (Similarity: {{ "%.3f"|format(source.similarity_score) }})
+                <br>
+                <em>"{{ source.text[:200] }}..."</em>
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+        
+        <div style="margin-top: 1rem; font-size: 0.9rem; color: #666;">
+            Confidence: {{ "%.1f"|format(response.confidence * 100) }}%
+        </div>
+    </div>
+</div>

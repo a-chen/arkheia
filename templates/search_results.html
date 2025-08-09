@@ -1,0 +1,31 @@
+<div id="search-results">
+    <h3>🔍 Search Results</h3>
+    <p>Found {{ result_count }} results for "{{ query }}"</p>
+    
+    {% if results %}
+        {% for result in results %}
+        <div class="search-result">
+            <div class="metadata">
+                <strong>{{ result.metadata.title }}</strong>
+                {% if result.metadata.source_url %}
+                - <a href="javascript:jumpToTime('{{ result.metadata.source_url }}', {{ result.metadata.start_time }})" 
+                     class="timestamp-link">{{ result.metadata.timestamp }}</a>
+                {% else %}
+                - <span class="timestamp-link">{{ result.metadata.timestamp }}</span>
+                {% endif %}
+            </div>
+            <div class="content">
+                {{ result.text }}
+            </div>
+            <div class="score">
+                Similarity: {{ "%.3f"|format(result.similarity_score) }}
+                {% if result.metadata.duration %}
+                | Duration: {{ "%.1f"|format(result.metadata.duration) }}s
+                {% endif %}
+            </div>
+        </div>
+        {% endfor %}
+    {% else %}
+        <p>No results found. Try different search terms or upload more transcripts.</p>
+    {% endif %}
+</div>
