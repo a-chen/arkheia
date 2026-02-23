@@ -137,8 +137,7 @@ CHROMA_PORT=8000                 # Port for server mode
 ├── static/                     # Static files (CSS, JS)
 ├── requirements.txt            # Python dependencies
 ├── docker-compose.yml          # Container orchestration
-├── Dockerfile                  # Container build instructions
-└── TESTING.md                  # Testing and deployment guide
+└── Dockerfile                  # Container build instructions
 ```
 
 ### Dependencies
