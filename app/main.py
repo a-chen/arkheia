@@ -8,7 +8,7 @@ import asyncio
 from contextlib import asynccontextmanager
 
 from .config import settings
-from .simple_vector_db import simple_vector_db_manager as vector_db_manager, Document
+from .vector_db import vector_db_manager, Document
 from .transcript_processor import transcript_processor
 from .llm_providers import llm_manager, SearchResult
 from .search_service import search_service

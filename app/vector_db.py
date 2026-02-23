@@ -53,10 +53,15 @@ class ChromaVectorDatabase(VectorDatabase):
     async def initialize(self):
         try:
             # Initialize ChromaDB client
-            self.client = chromadb.HttpClient(
-                host=settings.chroma_host,
-                port=settings.chroma_port
-            )
+            if settings.chroma_mode == "local":
+                logger.info(f"Initializing local ChromaDB at {settings.chroma_path}")
+                self.client = chromadb.PersistentClient(path=settings.chroma_path)
+            else:
+                logger.info(f"Initializing ChromaDB client at {settings.chroma_host}:{settings.chroma_port}")
+                self.client = chromadb.HttpClient(
+                    host=settings.chroma_host,
+                    port=settings.chroma_port
+                )
             
             # Test connection
             heartbeat = self.client.heartbeat()
@@ -76,13 +81,15 @@ class ChromaVectorDatabase(VectorDatabase):
             collections = self.client.list_collections()
             existing_names = [col.name for col in collections]
             
+            embedding_fn = self._get_embedding_function()
+
             if name in existing_names:
                 # Collection exists, get it
-                self.collection = self.client.get_collection(name=name)
+                self.collection = self.client.get_collection(name=name, embedding_function=embedding_fn)
                 logger.info(f"Retrieved existing collection: {name}")
             else:
                 # Create new collection
-                self.collection = self.client.create_collection(name=name)
+                self.collection = self.client.create_collection(name=name, embedding_function=embedding_fn)
                 logger.info(f"Created new collection: {name}")
             
             # Verify collection is properly set
@@ -111,7 +118,7 @@ class ChromaVectorDatabase(VectorDatabase):
                 model_name=settings.ollama_embedding_model
             )
         else:
-            # Default to OpenAI
+            # Default to Local (ONNX/SentenceTransformers)
             from chromadb.utils.embedding_functions import DefaultEmbeddingFunction
             return DefaultEmbeddingFunction()
     
