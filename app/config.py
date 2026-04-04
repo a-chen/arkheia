@@ -1,6 +1,6 @@
 from pydantic_settings import BaseSettings
 from typing import Literal
-
+import os
 
 class Settings(BaseSettings):
     # LLM Provider Configuration
@@ -27,11 +27,13 @@ class Settings(BaseSettings):
     ollama_model: str = "llama3.1"
     
     # Embedding Configuration
-    embedding_provider: Literal["openai", "ollama", "local"] = "openai"
+    embedding_provider: Literal["openai", "ollama", "local"] = "local"
     openai_embedding_model: str = "text-embedding-3-small"
     ollama_embedding_model: str = "nomic-embed-text"
     
     # Vector Database
+    chroma_mode: Literal["local", "server"] = "local"
+    chroma_path: str = "./data/chroma"
     chroma_host: str = "localhost"
     chroma_port: int = 8000
     chroma_collection_name: str = "transcripts"

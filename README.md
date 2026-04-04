@@ -8,15 +8,17 @@ Transform hours of audio content into an instantly searchable knowledge base. Up
 
 **Key Features:**
 - Upload SRT/VTT transcript files with metadata
-- Vector-powered semantic search across content
+- **Local-first Semantic Search**: Runs entirely locally using embedded ChromaDB and local embeddings (no API keys required for search).
+- **RAG Capabilities**: Optional LLM integration for enhanced question answering.
 - Timestamped links to exact moments in source media
 - Automatic date extraction from transcript content
-- Optional LLM integration for enhanced responses
+- Multi-LLM provider support (OpenAI, Anthropic, Gemini, Groq, Ollama)
 
 # Status
 
 ✅ **Complete Python implementation** with FastAPI and ChromaDB
-✅ **Multi-LLM provider support** via PydanticAI (OpenAI, Anthropic, Gemini, Groq, Ollama)
+✅ **Local-first Vector Search** (Embedded ChromaDB + ONNX embeddings)
+✅ **Multi-LLM provider support** via PydanticAI
 ✅ **Docker deployment** ready
 ✅ **HTMX frontend** with responsive UI
 
@@ -26,15 +28,15 @@ Transform hours of audio content into an instantly searchable knowledge base. Up
 ```mermaid
 graph TD
     A[HTMX Frontend] -->|HTTP Requests| B[Python FastAPI Backend]
-    B -->|Vector Operations| C[ChromaDB]
+    B -->|Vector Operations| C[ChromaDB (Embedded or Server)]
     B -->|Optional| D[PydanticAI + Multiple LLM Providers]
-    C -->|Embeddings| E[OpenAI/Gemini/Ollama Embeddings]
+    C -->|Embeddings| E[Local ONNX or OpenAI/Gemini/Ollama]
 ```
 
 **Tech Stack:**
 - **Frontend**: HTMX for reactive UI
 - **Backend**: Python with FastAPI
-- **Storage**: ChromaDB for vector storage
+- **Storage**: ChromaDB (Embedded/Local by default)
 - **Processing**: SRT/VTT parsing with timestamp preservation
 - **AI**: PydanticAI with multiple LLM provider support
 
@@ -42,33 +44,30 @@ graph TD
 
 ### Prerequisites
 - Python 3.11 or later
-- Docker and Docker Compose
-- Optional: API keys for LLM providers (OpenAI, Anthropic, Gemini, Groq)
+- Optional: Docker (if you prefer containerized deployment)
+- Optional: API keys for LLM providers (only needed for RAG Q&A features)
 
-### Running Locally
+### Running Locally (Simplest)
 
 1. **Clone and setup:**
    ```bash
    git clone <repository-url>
    cd arkheia
+   python -m venv venv
    source venv/bin/activate
    pip install -r requirements.txt
    ```
 
-2. **Start ChromaDB:**
+2. **Start the application:**
    ```bash
-   docker compose up chromadb -d
-   ```
-
-3. **Start the application:**
-   ```bash
+   # By default, runs with local vector DB and local embeddings
    python -m app.main
    ```
 
-4. **Access the application:**
+3. **Access the application:**
    Open http://localhost:8080 in your browser
 
-### Using Docker (Recommended)
+### Using Docker (Optional)
 
 1. **Start all services:**
    ```bash
@@ -87,7 +86,7 @@ graph TD
 
 ### Environment Variables
 
-Create a `.env` file with your API keys:
+Create a `.env` file to customize the setup (optional for basic local use):
 
 ```bash
 # LLM Provider APIs (choose one or more)
@@ -99,11 +98,13 @@ OLLAMA_HOST=http://localhost:11434
 
 # Provider Selection
 LLM_PROVIDER=openai              # openai, anthropic, gemini, groq, ollama
-EMBEDDING_PROVIDER=openai        # openai, gemini, ollama
+EMBEDDING_PROVIDER=local         # local (default), openai, ollama
 
 # ChromaDB Configuration  
-CHROMA_HOST=chromadb            # chromadb for Docker, localhost for local
-CHROMA_PORT=8000
+CHROMA_MODE=local                # local (default) or server
+CHROMA_PATH=./data/chroma        # Path for local persistence
+CHROMA_HOST=chromadb             # Host for server mode
+CHROMA_PORT=8000                 # Port for server mode
 ```
 
 ## Usage
@@ -129,16 +130,14 @@ CHROMA_PORT=8000
 │   ├── main.py                 # FastAPI server with routes
 │   ├── config.py               # Configuration and settings
 │   ├── transcript_processor.py # SRT/VTT parsing
-│   ├── simple_vector_db.py     # ChromaDB integration
 │   ├── search_service.py       # Search and RAG functionality
 │   ├── llm_providers.py        # PydanticAI LLM integrations
-│   └── vector_db.py            # Vector database interface
+│   └── vector_db.py            # Vector database interface (ChromaDB)
 ├── templates/                  # HTMX HTML templates
 ├── static/                     # Static files (CSS, JS)
 ├── requirements.txt            # Python dependencies
 ├── docker-compose.yml          # Container orchestration
-├── Dockerfile                  # Container build instructions
-└── TESTING.md                  # Testing and deployment guide
+└── Dockerfile                  # Container build instructions
 ```
 
 ### Dependencies

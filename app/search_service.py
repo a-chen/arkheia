@@ -1,6 +1,6 @@
 from typing import List, Optional
 import logging
-from .simple_vector_db import simple_vector_db_manager as vector_db_manager, VectorSearchResult
+from .vector_db import vector_db_manager, VectorSearchResult
 from .llm_providers import llm_manager, SearchResult, RAGResponse
 
 logger = logging.getLogger(__name__)
